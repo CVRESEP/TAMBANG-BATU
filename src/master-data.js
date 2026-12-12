@@ -221,7 +221,7 @@ window.render_pengeluaran = () => {
     if (!tbody) return;
     tbody.innerHTML = '';
     if (data.expenseTypes.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">Belum ada jenis pengeluaran</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted">Belum ada jenis pengeluaran</td></tr>';
         return;
     }
     const solarSupplierList = window.getDistinctSuppliers ? window.getDistinctSuppliers() : [];
@@ -231,11 +231,12 @@ window.render_pengeluaran = () => {
         return (a.order || 0) - (b.order || 0);
     });
 
-    sortedExpenses.forEach(exp => {
+    sortedExpenses.forEach((exp, idx) => {
         const tr = document.createElement('tr');
         const badgeClass = exp.category === 'Operasional' ? 'danger' : 'warning';
         tr.innerHTML = `
             <td><input type="checkbox" class="check-pengeluaran" data-id="${exp.id}"></td>
+            <td>${idx + 1}</td>
             <td><strong>${exp.name}</strong></td>
             <td><span class="badge ${badgeClass}">${exp.category}</span></td>
             <td>${exp.nature || 'Tidak Pasti'}</td>

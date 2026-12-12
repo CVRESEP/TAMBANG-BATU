@@ -102,7 +102,7 @@ window.importPenjualanExcel = (input) => {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
         try {
             const wb = XLSX.read(e.target.result, { type: 'binary', cellDates: false });
             const data = getData();
@@ -114,6 +114,8 @@ window.importPenjualanExcel = (input) => {
             const ws2 = wb.Sheets['Pengeluaran'];
             const expRows = ws2 ? XLSX.utils.sheet_to_json(ws2, { header: 1, defval: '' }) : [];
 
+            const newBuyers = [];
+            const newExpenseTypes = [];
             const txByDate = {};
             const penjData = penjRows.slice(1);
             penjData.forEach(row => {
@@ -126,8 +128,9 @@ window.importPenjualanExcel = (input) => {
 
                 let buyer = data.buyers.find(b => b.name.toLowerCase() === String(buyerName).toLowerCase().trim());
                 if (!buyer) {
-                    buyer = { id: generateId(), name: String(buyerName).trim(), category: 'Umum', unit: 'Ritase', unitPrice: 0 };
+                    buyer = { id: generateId(), name: String(buyerName).trim(), category: 'Umum', address: '-', unit: 'Ritase', unitPrice: parseFloat(unitPrice) || 0 };
                     data.buyers.push(buyer);
+                    newBuyers.push(buyer);
                 }
 
                 if (!txByDate[dateStr]) txByDate[dateStr] = { sales: [], expenseDetails: [] };
@@ -151,19 +154,23 @@ window.importPenjualanExcel = (input) => {
                 let expType = data.expenseTypes.find(e => e.name.toLowerCase() === String(expName).toLowerCase().trim());
                 if (!expType) {
                     const cat = String(category || 'Operasional').trim();
-                    expType = { id: generateId(), name: String(expName).trim(), category: cat, unit: '', basePrice: 0 };
+                    expType = { id: generateId(), name: String(expName).trim(), category: cat, nature: 'Tidak Pasti', unit: '', basePrice: 0, order: data.expenseTypes.length + 1 };
                     data.expenseTypes.push(expType);
+                    newExpenseTypes.push(expType);
                 }
 
                 if (!txByDate[dateStr]) txByDate[dateStr] = { sales: [], expenseDetails: [] };
                 txByDate[dateStr].expenseDetails.push({
                     expenseId: expType.id,
+                    name: expType.name,
+                    category: expType.category,
                     qty: parseFloat(qty) || 0,
                     amount: parseFloat(total) || 0
                 });
             });
 
             let added = 0, updated = 0;
+            const syncedTransactions = [];
             Object.entries(txByDate).forEach(([date, txData]) => {
                 const totalAmount = txData.sales.reduce((s, r) => s + r.total, 0);
                 const totalOps = txData.expenseDetails
@@ -183,27 +190,51 @@ window.importPenjualanExcel = (input) => {
                 const tx = {
                     id: existing ? existing.id : generateId(),
                     date,
+                    buyerId: txData.sales[0]?.buyerId || null,
+                    driverId: null,
                     sales: txData.sales,
                     totalAmount,
                     operationalExpense: totalOps,
                     retributionExpense: totalRet,
                     expenseDetails: txData.expenseDetails,
                     status: existing ? existing.status : 'Belum Lunas',
-                    createdAt: existing ? existing.createdAt : new Date().toISOString()
+                    created_at: existing ? (existing.created_at || existing.createdAt || new Date().toISOString()) : new Date().toISOString()
                 };
 
                 if (existing) {
                     const idx = data.transactions.findIndex(t => t.date === date);
-                    data.transactions[idx] = tx;
+                    data.transactions[idx] = { ...existing, ...tx };
                     updated++;
                 } else {
                     data.transactions.push(tx);
                     added++;
                 }
+                syncedTransactions.push(tx);
             });
 
             data.transactions.sort((a, b) => b.date.localeCompare(a.date));
-            saveData(data);
+
+            for (const b of newBuyers) {
+                await saveData(data, 'buyers', { id: b.id, name: b.name, category: b.category, address: b.address, unit: b.unit, unitprice: b.unitPrice });
+            }
+            for (const et of newExpenseTypes) {
+                await saveData(data, 'expense_types', { id: et.id, name: et.name, category: et.category, nature: et.nature, unit: et.unit, baseprice: et.basePrice, sort_order: et.order });
+            }
+            for (const tx of syncedTransactions) {
+                await saveData(data, 'transactions', {
+                    id: tx.id,
+                    date: tx.date,
+                    buyerid: tx.buyerId,
+                    driverid: tx.driverId,
+                    totalamount: tx.totalAmount,
+                    operationalexpense: tx.operationalExpense,
+                    retributionexpense: tx.retributionExpense,
+                    status: tx.status,
+                    sales: tx.sales,
+                    expenses: tx.expenseDetails
+                });
+            }
+
             if (window.render_penjualan) window.render_penjualan();
             showToast(`Import selesai: ${added} baru, ${updated} diperbarui`);
         } catch (err) {

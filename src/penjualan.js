@@ -140,6 +140,7 @@ window.render_penjualan = () => {
                 <td style="font-weight:700; color:#10b981;">${formatCurrency(netProfit)}</td>
                 <td>
                     <div class="d-flex" style="gap: 0.25rem">
+                        <button class="btn btn-sm" style="background:#0ea5e9; color:white; padding: 2px 8px; font-size: 0.75rem;" onclick="openSuratJalanModal('${tx.id}')" title="Cetak Surat Jalan 80mm">Surat Jalan</button>
                         <button class="btn btn-sm" style="background:#f59e0b; color:white; padding: 2px 8px; font-size: 0.75rem;" onclick="openAddPotonganForBuyer('${firstBuyerId}', '${tx.date}')" title="Tambah Potongan untuk transaksi ini">Potong</button>
                         <button class="btn btn-sm" style="background:var(--primary-color); color:white; padding: 2px 8px;" onclick="editTransaksi('${tx.id}')">Edit</button>
                         <button class="btn btn-sm" style="background:var(--danger); color:white; padding: 2px 8px;" onclick="deleteTransaksi('${tx.id}')">Hapus</button>

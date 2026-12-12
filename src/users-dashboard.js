@@ -15,8 +15,8 @@ window.render_dashboard = () => {
     
     if (statBuyers) statBuyers.textContent = data.buyers.length;
     if (statDrivers) statDrivers.textContent = data.drivers.length;
-    const totalSales = data.transactions.reduce((sum, tr) => sum + tr.totalAmount, 0);
-    const totalExpense = data.transactions.reduce((sum, tr) => sum + (tr.operationalExpense || 0) + (tr.retributionExpense || 0), 0);
+    const totalSales = data.transactions.reduce((sum, tr) => sum + (parseFloat(tr.totalAmount) || 0), 0);
+    const totalExpense = data.transactions.reduce((sum, tr) => sum + (parseFloat(tr.operationalExpense) || 0) + (parseFloat(tr.retributionExpense) || 0), 0);
     if (statSales) statSales.textContent = formatCurrency(totalSales);
     if (statExpense) statExpense.textContent = formatCurrency(totalExpense);
 
@@ -29,10 +29,20 @@ window.render_dashboard = () => {
     }
     const recentTx = [...data.transactions].reverse().slice(0, 5);
     recentTx.forEach(tx => {
-        const buyer = data.buyers.find(b => b.id === tx.buyerId);
+        let buyerNames = '-';
+        if (Array.isArray(tx.sales) && tx.sales.length > 0) {
+            const names = [...new Set(tx.sales.map(s => data.buyers.find(b => b.id === s.buyerId)?.name).filter(Boolean))];
+            if (names.length > 0) buyerNames = names.join(', ');
+        } else if (tx.buyerId) {
+            buyerNames = data.buyers.find(b => b.id === tx.buyerId)?.name || '-';
+        }
         const driver = data.drivers.find(d => d.id === tx.driverId);
+        const totalRit = Array.isArray(tx.sales) && tx.sales.length > 0
+            ? tx.sales.reduce((acc, s) => acc + (parseInt(s.driverCount, 10) || 1), 0)
+            : 0;
+        const driverText = driver ? driver.name : (totalRit > 0 ? `${totalRit} Sopir` : '-');
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${formatDate(tx.date)}</td><td>${buyer ? buyer.name : '-'}</td><td>${driver ? driver.name : '-'}</td><td>${formatCurrency(tx.totalAmount)}</td><td><span class="badge ${tx.status === 'Lunas' ? 'success' : 'warning'}">${tx.status || 'Belum Lunas'}</span></td>`;
+        tr.innerHTML = `<td>${formatDate(tx.date)}</td><td>${buyerNames}</td><td>${driverText}</td><td>${formatCurrency(parseFloat(tx.totalAmount) || 0)}</td><td><span class="badge ${tx.status === 'Lunas' ? 'success' : 'warning'}">${tx.status || 'Belum Lunas'}</span></td>`;
         tbody.appendChild(tr);
     });
 };
@@ -53,22 +63,29 @@ window.render_users = () => {
                     <div style="width:32px;height:32px;background:var(--primary-color);color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:0.8rem">
                         ${p.fullName ? p.fullName.charAt(0).toUpperCase() : '?'}
                     </div>
-                    <div>
-                        <div style="font-weight:600">${p.fullName || 'No Name'}</div>
-                        <div style="font-size:0.75rem;color:#64748b">${p.email || '-'}</div>
-                    </div>
+                    <div style="font-weight:600">${p.fullName || 'No Name'}</div>
                 </div>
             </td>
+            <td>${p.email || '-'}</td>
             <td><span class="badge" style="background:${p.role==='Admin'?'#f0fdf4':'#f8fafc'};color:${p.role==='Admin'?'#166534':'#64748b'};border:1px solid ${p.role==='Admin'?'#bbf7d0':'#e2e8f0'}">${p.role||'User'}</span></td>
             <td>${p.created_at ? formatDate(p.created_at.split('T')[0]) : '-'}</td>
             <td>
                 <div class="d-flex" style="gap:0.5rem">
                     <button class="btn-icon" style="color:var(--primary-color)" onclick="editUser('${p.id}')"><span class="material-symbols-outlined">edit</span></button>
-                    <button class="btn-icon" style="color:var(--danger)" onclick="deleteFromDatabase('profiles','${p.id}');let d=getData();d.profiles=d.profiles.filter(x=>x.id!=='${p.id}');saveData(d);render_users();"><span class="material-symbols-outlined">delete</span></button>
+                    <button class="btn-icon" style="color:var(--danger)" onclick="deleteUser('${p.id}')"><span class="material-symbols-outlined">delete</span></button>
                 </div>
             </td>
         </tr>
     `).join('');
+};
+
+window.deleteUser = (id) => {
+    if (!confirm('Apakah Anda yakin ingin menghapus akun ini?')) return;
+    deleteFromDatabase('profiles', id);
+    const d = getData();
+    d.profiles = d.profiles.filter(x => x.id !== id);
+    saveData(d);
+    window.render_users();
 };
 
 window.openAddUserModal = () => {

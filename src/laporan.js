@@ -5,7 +5,7 @@ import { getData, saveData, generateId, formatCurrency, formatDate, showToast } 
 
 window.render_laporan = () => {
     const data = getData();
-    const container = document.querySelector('#laporan .card-body');
+    const container = document.querySelector('#laporan-main-card .card-body') || document.querySelector('#laporan .card-body');
     if (!container) return;
 
     const today = new Date();
@@ -134,7 +134,15 @@ window.render_laporan = () => {
         const setoranAgg = { hargaBatu: 0, lainnya: [] };
         filtered.forEach(tx => {
             if (tx.sales) {
-                tx.sales.forEach(s => setoranAgg.hargaBatu += (s.hargaBatu || (s.unitPrice * (s.qty || 0)) || 0));
+                tx.sales.forEach(s => {
+                    const qty = parseFloat(s.qty) || 0;
+                    const batuPerUnit = parseFloat(s.hargaBatu) || 0;
+                    if (batuPerUnit > 0) {
+                        setoranAgg.hargaBatu += batuPerUnit * qty;
+                    } else {
+                        setoranAgg.hargaBatu += (parseFloat(s.total) || ((parseFloat(s.unitPrice) || 0) * qty) || 0);
+                    }
+                });
             }
         });
 

@@ -35,7 +35,13 @@ function renderSetoranSummary(data, start, end) {
     const filteredTx = data.transactions.filter(t => t.date >= start && t.date <= end);
     filteredTx.forEach(tx => {
         (tx.sales || []).forEach(s => {
-            totalHargaBatu += (s.hargaBatu || (s.unitPrice * (s.qty || 0)) || 0);
+            const qty = parseFloat(s.qty) || 0;
+            const batuPerUnit = parseFloat(s.hargaBatu) || 0;
+            if (batuPerUnit > 0) {
+                totalHargaBatu += batuPerUnit * qty;
+            } else {
+                totalHargaBatu += (parseFloat(s.total) || ((parseFloat(s.unitPrice) || 0) * qty) || 0);
+            }
         });
     });
 

@@ -26,11 +26,24 @@ const safeJsonArray = (v) => {
     return [];
 };
 
+function getAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    if (currentUser && currentUser.token) {
+        headers['Authorization'] = `Bearer ${currentUser.token}`;
+    }
+    return headers;
+}
+
 export async function fetchAllDataFromTurso() {
     if (_isFetchingTurso) return;
     _isFetchingTurso = true;
     try {
-        const response = await fetch('/api/sync');
+        const response = await fetch('/api/sync', { headers: getAuthHeaders() });
+        if (response.status === 401) {
+            handleUserSignOut();
+            showToast('Sesi berakhir, silakan login kembali.', 'warning');
+            return;
+        }
         if (!response.ok) throw new Error('Network response was not ok');
         const data = await response.json();
 
@@ -113,9 +126,14 @@ export async function saveData(data, table = null, item = null) {
         try {
             const response = await fetch('/api/sync', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
                 body: JSON.stringify({ table, item })
             });
+            if (response.status === 401) {
+                handleUserSignOut();
+                showToast('Sesi berakhir, silakan login kembali.', 'warning');
+                return;
+            }
             if (!response.ok) {
                 const errData = await response.json().catch(() => ({}));
                 throw new Error(errData.error || 'Network error');
@@ -129,7 +147,15 @@ export async function saveData(data, table = null, item = null) {
 
 export async function deleteFromDatabase(table, id) {
     try {
-        const response = await fetch(`/api/sync?table=${table}&id=${id}`, { method: 'DELETE' });
+        const response = await fetch(`/api/sync?table=${encodeURIComponent(table)}&id=${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders()
+        });
+        if (response.status === 401) {
+            handleUserSignOut();
+            showToast('Sesi berakhir, silakan login kembali.', 'warning');
+            return;
+        }
         if (!response.ok) throw new Error('Network error');
     } catch (e) {
         console.error(`❌ Gagal hapus dari Turso (${table}):`, e);
@@ -252,8 +278,8 @@ export async function initAuth() {
                     body: JSON.stringify({ username, password })
                 });
                 const result = await response.json();
-                if (response.ok && result.success) {
-                    handleUserSignIn(result.user);
+                if (response.ok && result.success && result.token) {
+                    handleUserSignIn({ ...result.user, token: result.token });
                 } else {
                     errorEl.textContent = result.error || "Login gagal.";
                     btn.disabled = false;
@@ -269,14 +295,24 @@ export async function initAuth() {
 
     const session = localStorage.getItem('session');
     if (session) {
-        handleUserSignIn(JSON.parse(session));
-    } else {
-        const overlay = document.getElementById('loading-overlay');
-        if (overlay) overlay.style.display = 'none';
+        try {
+            const parsed = JSON.parse(session);
+            if (parsed && parsed.token) {
+                handleUserSignIn(parsed);
+                return;
+            }
+        } catch (e) {}
+        localStorage.removeItem('session');
     }
+    const overlay = document.getElementById('loading-overlay');
+    if (overlay) overlay.style.display = 'none';
 }
 
 export async function handleUserSignIn(user) {
+    if (!user || !user.token) {
+        handleUserSignOut();
+        return;
+    }
     localStorage.setItem('session', JSON.stringify(user));
     currentUser = user;
     const userNameEl = document.getElementById('header-user-name');

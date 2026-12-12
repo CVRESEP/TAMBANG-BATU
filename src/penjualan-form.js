@@ -197,6 +197,7 @@ function renderSalesRows(data) {
             <div style="flex:0.8; text-align:center">Jml Sopir</div>
             <div style="flex:1">Qty</div>
             <div style="flex:1.5">Harga Satuan</div>
+            <div style="flex:1.2; text-align:center">Setoran</div>
             <div style="flex:2">Total Harga</div>
             <div style="width:40px"></div>
         </div>

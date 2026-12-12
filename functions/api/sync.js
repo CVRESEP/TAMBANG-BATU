@@ -1,7 +1,59 @@
 import { createClient } from "@libsql/client/web";
 
+const fromBase64Url = (str) => {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/') + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+};
+
+async function sha256Hex(text) {
+    const data = new TextEncoder().encode(String(text));
+    const hash = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyRequestAuth(request, env) {
+    const authHeader = request.headers.get('Authorization') || '';
+    if (!authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice(7).trim();
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+
+    const secret = env.AUTH_SECRET || env.TURSO_AUTH_TOKEN;
+    if (!secret) return null;
+
+    try {
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey(
+            'raw',
+            enc.encode(secret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['verify']
+        );
+        const sigBytes = fromBase64Url(parts[1]);
+        const valid = await crypto.subtle.verify('HMAC', key, sigBytes, enc.encode(parts[0]));
+        if (!valid) return null;
+
+        const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0])));
+        if (!payload.exp || payload.exp < Date.now()) return null;
+        return payload;
+    } catch (e) {
+        return null;
+    }
+}
+
 export async function onRequestGet(context) {
-    const { env } = context;
+    const { env, request } = context;
+    const auth = await verifyRequestAuth(request, env);
+    if (!auth) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            headers: { 'Content-Type': 'application/json' },
+            status: 401
+        });
+    }
     
     const client = createClient({
         url: env.TURSO_URL,
@@ -16,7 +68,7 @@ export async function onRequestGet(context) {
             client.execute("SELECT * FROM settlements"),
             client.execute("SELECT * FROM deductions"),
             client.execute("SELECT * FROM transactions"),
-            client.execute("SELECT * FROM profiles"),
+            client.execute("SELECT id, full_name, email, role, created_at FROM profiles"),
             client.execute("SELECT * FROM solar"),
             client.execute("SELECT * FROM solar_suppliers"),
             client.execute("SELECT * FROM solar_overrides")
@@ -73,6 +125,20 @@ async function ensureTransactionColumns(client) {
 
 export async function onRequestPost(context) {
     const { env, request } = context;
+    const auth = await verifyRequestAuth(request, env);
+    if (!auth) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            headers: { 'Content-Type': 'application/json' },
+            status: 401
+        });
+    }
+    if (auth.role !== 'Admin') {
+        return new Response(JSON.stringify({ error: "Forbidden: hanya Admin yang dapat mengubah data" }), {
+            headers: { 'Content-Type': 'application/json' },
+            status: 403
+        });
+    }
+
     const client = createClient({
         url: env.TURSO_URL,
         authToken: env.TURSO_AUTH_TOKEN,
@@ -89,7 +155,14 @@ export async function onRequestPost(context) {
             return new Response(JSON.stringify({ error: `Invalid table: ${table}` }), { status: 400 });
         }
 
-        const columns = Object.keys(item).filter(c => item[c] !== undefined);
+        const safeItem = { ...item };
+        if (table === 'profiles' && safeItem.password) {
+            if (!String(safeItem.password).startsWith('sha256:')) {
+                safeItem.password = `sha256:${await sha256Hex(safeItem.password)}`;
+            }
+        }
+
+        const columns = Object.keys(safeItem).filter(c => safeItem[c] !== undefined);
         if (columns.some(c => !IDENT_RE.test(c))) {
             return new Response(JSON.stringify({ error: "Invalid column name" }), { status: 400 });
         }
@@ -106,7 +179,7 @@ export async function onRequestPost(context) {
         if (updateCols.length > 0) {
             const res = await client.execute({
                 sql: `UPDATE ${table} SET ${updateCols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
-                args: [...updateCols.map(c => toVal(item[c])), item.id]
+                args: [...updateCols.map(c => toVal(safeItem[c])), safeItem.id]
             });
             affected = res.rowsAffected || 0;
         }
@@ -115,7 +188,7 @@ export async function onRequestPost(context) {
         if (affected === 0) {
             await client.execute({
                 sql: `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')}) ON CONFLICT (id) DO NOTHING`,
-                args: columns.map(c => toVal(item[c]))
+                args: columns.map(c => toVal(safeItem[c]))
             });
         }
 
@@ -130,12 +203,29 @@ export async function onRequestPost(context) {
 
 export async function onRequestDelete(context) {
     const { env, request } = context;
+    const auth = await verifyRequestAuth(request, env);
+    if (!auth) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            headers: { 'Content-Type': 'application/json' },
+            status: 401
+        });
+    }
+    if (auth.role !== 'Admin') {
+        return new Response(JSON.stringify({ error: "Forbidden: hanya Admin yang dapat menghapus data" }), {
+            headers: { 'Content-Type': 'application/json' },
+            status: 403
+        });
+    }
+
     const url = new URL(request.url);
     const table = url.searchParams.get('table');
     const id = url.searchParams.get('id');
 
     if (!table || !id) {
-        return new Response("Missing table or id", { status: 400 });
+        return new Response(JSON.stringify({ error: "Missing table or id" }), { status: 400 });
+    }
+    if (!ALLOWED_TABLES.has(table)) {
+        return new Response(JSON.stringify({ error: `Invalid table: ${table}` }), { status: 400 });
     }
 
     const client = createClient({

@@ -1,7 +1,7 @@
 // ============================================================
 // src/app.js — Router, Modal, Mobile Sidebar & App Init
 // ============================================================
-import { getData, saveData, generateId, formatDate, showToast, handleUserSignOut } from './core.js';
+import { getData, saveData, generateId, formatDate, showToast, handleUserSignOut, currentUser } from './core.js';
 import { initBulkDeleteListeners } from './bulk-delete.js';
 
 export function _initApp() {
@@ -15,6 +15,10 @@ export function _initApp() {
     const pageTitle = document.getElementById('page-title');
 
     window.navigateTo = function (targetId) {
+        if (targetId === 'users' && currentUser?.profile?.role !== 'Admin') {
+            showToast('Akses ditolak: hanya Admin yang dapat membuka Manajemen Akun.', 'warning');
+            targetId = 'dashboard';
+        }
         pages.forEach(p => p.classList.remove('active'));
         navLinks.forEach(l => l.classList.remove('active'));
         const targetPage = document.getElementById(targetId);
