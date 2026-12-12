@@ -195,7 +195,11 @@ window.editTransaksi = (id) => {
 window.deleteTransaksi = (id) => {
     if (confirm('Hapus keseluruhan rekapan transaksi penjualan ini?')) {
         const data = getData();
+        const target = data.transactions.find(t => t.id === id);
         data.transactions = data.transactions.filter(t => t.id !== id);
+        if (target && target.date && !data.transactions.some(t => t.date === target.date)) {
+            data.suratJalan = (data.suratJalan || []).filter(sj => sj.date !== target.date);
+        }
         saveData(data);
         deleteFromDatabase('transactions', id);
         window.render_penjualan();

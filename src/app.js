@@ -15,7 +15,10 @@ export function _initApp() {
     const pageTitle = document.getElementById('page-title');
 
     window.navigateTo = function (targetId) {
-        if (targetId === 'users' && currentUser?.profile?.role !== 'Admin') {
+        const role = currentUser?.profile?.role;
+        if (role === 'Operator' && targetId !== 'operator-sj') {
+            targetId = 'operator-sj';
+        } else if (targetId === 'users' && role !== 'Admin') {
             showToast('Akses ditolak: hanya Admin yang dapat membuka Manajemen Akun.', 'warning');
             targetId = 'dashboard';
         }
@@ -104,7 +107,8 @@ export function _initApp() {
     }
 
     // Initial load
-    window.navigateTo('dashboard');
+    const initialPage = currentUser?.profile?.role === 'Operator' ? 'operator-sj' : 'dashboard';
+    window.navigateTo(initialPage);
 
     // Potongan Filters
     const pStart = document.getElementById('filter-potongan-start');

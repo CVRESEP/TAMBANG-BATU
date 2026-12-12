@@ -18,6 +18,7 @@ import './laporan.js';
 import './laporan-pdf.js';
 import './bulk-delete.js';
 import './thermal-printer.js';
+import './operator-sj.js';
 import { initAuth } from './core.js';
 
 if (document.readyState === 'loading') {

@@ -98,6 +98,7 @@ window.openAddUserModal = () => {
             <div class="form-group"><label>Role</label>
                 <select id="user-role" class="form-control">
                     <option value="Admin">Admin</option>
+                    <option value="Operator">Operator (Lokasi / Surat Jalan)</option>
                     <option value="User">User (Read Only)</option>
                 </select>
             </div>
@@ -122,6 +123,7 @@ window.editUser = (id) => {
             <div class="form-group"><label>Role</label>
                 <select id="user-role" class="form-control">
                     <option value="Admin" ${p.role==='Admin'?'selected':''}>Admin</option>
+                    <option value="Operator" ${p.role==='Operator'?'selected':''}>Operator (Lokasi / Surat Jalan)</option>
                     <option value="User" ${p.role==='User'?'selected':''}>User (Read Only)</option>
                 </select>
             </div>

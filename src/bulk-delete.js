@@ -57,7 +57,14 @@ export function updateBulkDeleteButton(type) {
 
 async function executeBulkDelete(config, ids) {
     const data = getData();
+    const deletedDates = config.cacheKey === 'transactions'
+        ? data.transactions.filter(t => ids.includes(t.id)).map(t => t.date).filter(Boolean)
+        : [];
     data[config.cacheKey] = data[config.cacheKey].filter(item => !ids.includes(item.id));
+    if (config.cacheKey === 'transactions' && deletedDates.length > 0) {
+        const remainingDates = new Set(data.transactions.map(t => t.date));
+        data.suratJalan = (data.suratJalan || []).filter(sj => !deletedDates.includes(sj.date) || remainingDates.has(sj.date));
+    }
     saveData(data);
     try {
         for (const id of ids) await deleteFromDatabase(config.supabaseTable, id);

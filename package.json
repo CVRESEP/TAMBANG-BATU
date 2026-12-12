@@ -5,6 +5,7 @@
   "main": "script.js",
   "scripts": {
     "dev": "wrangler pages dev .",
+    "print-bridge": "node print-bridge.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {

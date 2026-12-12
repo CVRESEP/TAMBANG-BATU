@@ -6,7 +6,8 @@
 const defaultData = {
     buyers: [], drivers: [], expenseTypes: [], settlements: [],
     deductions: [], transactions: [], profiles: [], solar: [],
-    solarSuppliers: [], solarDateOverrides: {}, solarRowOverrides: {}
+    solarSuppliers: [], solarDateOverrides: {}, solarRowOverrides: {},
+    suratJalan: []
 };
 
 let _cache = null;
@@ -94,7 +95,8 @@ export async function fetchAllDataFromTurso() {
             profiles: (data.profiles || []).map(p => ({ ...p, fullName: p.full_name })),
             solar: cleanSolar,
             solarSuppliers: data.solarSuppliers || [],
-            solarDateOverrides, solarRowOverrides
+            solarDateOverrides, solarRowOverrides,
+            suratJalan: data.suratJalan || []
         };
 
         if (_cache.profiles.length === 0) {
@@ -143,6 +145,131 @@ export async function saveData(data, table = null, item = null) {
             alert(`Gagal menyimpan ke database cloud: ${e.message}.`);
         }
     }
+}
+
+export async function createSuratJalan(payload) {
+    const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'create_surat_jalan', payload })
+    });
+    if (response.status === 401) {
+        handleUserSignOut();
+        showToast('Sesi berakhir, silakan login kembali.', 'warning');
+        return null;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Gagal menyimpan Surat Jalan');
+    }
+    const data = getData();
+    if (!data.suratJalan) data.suratJalan = [];
+    data.suratJalan.unshift(result.suratJalan);
+    if (currentUser?.profile?.role === 'Admin') {
+        await fetchAllDataFromTurso();
+    }
+    return result.suratJalan;
+}
+
+export async function updateSuratJalan(payload) {
+    const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'update_surat_jalan', payload })
+    });
+    if (response.status === 401) {
+        handleUserSignOut();
+        showToast('Sesi berakhir, silakan login kembali.', 'warning');
+        return null;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Gagal memperbarui Surat Jalan');
+    }
+    const data = getData();
+    if (!data.suratJalan) data.suratJalan = [];
+    const idx = data.suratJalan.findIndex(x => x.id === result.suratJalan.id);
+    if (idx > -1) data.suratJalan[idx] = result.suratJalan;
+    if (currentUser?.profile?.role === 'Admin') {
+        await fetchAllDataFromTurso();
+    }
+    return result.suratJalan;
+}
+
+export async function deleteSuratJalan(id, adminAuth = null) {
+    const body = { action: 'delete_surat_jalan', id };
+    if (adminAuth && adminAuth.username && adminAuth.password) {
+        body.adminUsername = adminAuth.username;
+        body.adminPassword = adminAuth.password;
+    }
+    const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body)
+    });
+    if (response.status === 401) {
+        handleUserSignOut();
+        showToast('Sesi berakhir, silakan login kembali.', 'warning');
+        return false;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Gagal menghapus Surat Jalan');
+    }
+    const data = getData();
+    data.suratJalan = (data.suratJalan || []).filter(x => x.id !== id);
+    if (currentUser?.profile?.role === 'Admin') {
+        await fetchAllDataFromTurso();
+    }
+    return true;
+}
+
+export async function requestDeleteSuratJalan(id, reason) {
+    const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'request_delete_surat_jalan', id, reason })
+    });
+    if (response.status === 401) {
+        handleUserSignOut();
+        showToast('Sesi berakhir, silakan login kembali.', 'warning');
+        return false;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Gagal mengajukan penghapusan');
+    }
+    const data = getData();
+    const item = (data.suratJalan || []).find(x => x.id === id);
+    if (item) {
+        item.delete_status = 'pending';
+        item.delete_reason = reason;
+    }
+    return true;
+}
+
+export async function rejectDeleteSuratJalan(id) {
+    const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'reject_delete_surat_jalan', id })
+    });
+    if (response.status === 401) {
+        handleUserSignOut();
+        showToast('Sesi berakhir, silakan login kembali.', 'warning');
+        return false;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Gagal menolak pengajuan');
+    }
+    const data = getData();
+    const item = (data.suratJalan || []).find(x => x.id === id);
+    if (item) {
+        item.delete_status = '';
+        item.delete_reason = '';
+    }
+    return true;
 }
 
 export async function deleteFromDatabase(table, id) {
@@ -315,10 +442,22 @@ export async function handleUserSignIn(user) {
     }
     localStorage.setItem('session', JSON.stringify(user));
     currentUser = user;
+    const role = user.profile?.role || 'User';
     const userNameEl = document.getElementById('header-user-name');
-    if (userNameEl) userNameEl.textContent = `${user.profile?.full_name || user.username} (${user.profile?.role || 'User'})`;
-    const navUsers = document.getElementById('nav-users');
-    if (navUsers) navUsers.style.display = user.profile?.role === 'Admin' ? 'flex' : 'none';
+    if (userNameEl) userNameEl.textContent = `${user.profile?.full_name || user.username} (${role})`;
+
+    const navLinks = document.querySelectorAll('.sidebar-nav .nav-link');
+    navLinks.forEach(link => {
+        const target = link.dataset.target;
+        if (role === 'Operator') {
+            link.style.display = target === 'operator-sj' ? 'flex' : 'none';
+        } else if (role !== 'Admin' && target === 'users') {
+            link.style.display = 'none';
+        } else {
+            link.style.display = 'flex';
+        }
+    });
+
     document.getElementById('login-page').style.display = 'none';
     document.getElementById('main-app').style.display = 'flex';
     const overlay = document.getElementById('loading-overlay');
